@@ -1,0 +1,9 @@
+{
+  "status": "synthetic",
+  "dataset": "24 invented image records representing 12 invented patients",
+  "label_source": "Hand-authored binary test labels",
+  "checkpoint": "None. Input scores were authored for the fixture.",
+  "preprocessing": "None. No images were used.",
+  "training_exposure": "Not applicable to authored scores.",
+  "exclusions": "None."
+}

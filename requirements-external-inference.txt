@@ -1,0 +1,6 @@
+# Python 3.11 CPU inference candidate. Verify platform compatibility before release.
+torch==2.7.1
+torchvision==0.22.1
+torchxrayvision==1.5.7
+scikit-image==0.25.2
+numpy==2.2.6
