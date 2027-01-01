@@ -15,6 +15,29 @@ A radiology informatics reviewer can use this retrospective workflow to compare 
 
 The [inference notebook](01-ai-for-medical-diagnosis/C1W1_Assignment.ipynb) exports predictions and the [evaluation notebook](01-ai-for-medical-diagnosis/C1W2_Assignment.ipynb) reads them. Both call the same scripts used below. Run the portfolio section at the top of each notebook. The original lab cells below it still have their own dependencies. [Brain MRI segmentation](01-ai-for-medical-diagnosis/C1W3_Assignment.ipynb) is an optional appendix.
 
+## Train a ChestMNIST research baseline
+
+`train_chestmnist.py` trains a small CNN from random initialization to predict the pneumothorax label in ChestMNIST. This experiment uses the [MedMNIST release](https://doi.org/10.5281/zenodo.10519652) and [publisher’s image index](https://drive.google.com/file/d/1eY4En_i6XYWzwzXxI2JKDsFspW-ho__I/view). The reference labels come from text mining in [NIH ChestXray14](https://arxiv.org/abs/1705.02315). ChestMNIST uses downsampled radiographs and is a research and education benchmark. See [Yang et al., MedMNIST v2](https://doi.org/10.1038/s41597-022-01721-8) for dataset details and attribution.
+
+The trainer preserves the publisher’s full test split. It uses the source-image patient IDs to remove overlap from validation and training, with validation taking priority over training. The loss is weighted binary cross-entropy with a positive weight computed from training labels. The checkpoint is chosen by validation average precision. The threshold is locked using validation scores and a budget of 250 flags per 1,000 validation images before the trainer loads the test images. The report uses whole-patient bootstrap intervals and includes cohort counts, per-epoch losses, ranking metrics, and operating points.
+
+Run from this repository with Python 3.12 and the pinned training dependencies.
+
+```sh
+python3.12 -m venv .venv-training
+.venv-training/bin/python -m pip install -r requirements-training.txt
+mkdir -p artifacts/chestmnist
+curl -fL 'https://zenodo.org/records/5208230/files/chestmnist.npz?download=1' -o artifacts/chestmnist/chestmnist.npz
+curl -fL 'https://drive.usercontent.google.com/download?id=1eY4En_i6XYWzwzXxI2JKDsFspW-ho__I&export=download&confirm=t' -o artifacts/chestmnist/chestmnist_split_info.csv
+.venv-training/bin/python train_chestmnist.py \
+  --dataset artifacts/chestmnist/chestmnist.npz \
+  --index artifacts/chestmnist/chestmnist_split_info.csv \
+  --output artifacts/chestmnist/medical-training.json \
+  --checkpoint artifacts/chestmnist/chestmnist-cnn.pt
+```
+
+Use `--device mps` on a supported Mac to reproduce the device setting used for the website run. Keep the downloaded data and checkpoint in `artifacts/`. The aggregate JSON contains the training configuration and dataset digests and can be copied to `benchmark/data/medical-training.json`.
+
 ## Provenance and open inputs
 
 - **Development and test cohorts.** The original notebook references NIH chest images and a lab-provided DenseNet121 checkpoint with a 14-label sigmoid head. Pneumothorax is the ninth output in the notebook's label order. The saved notebook reports training/validation patient overlap and no overlap with the supplied test split. The exact checkpoint training cohort and actual evaluation patient IDs were unavailable for this implementation. The NIH data release describes the source dataset, and the original paper describes its report-derived labels. [NIH Clinical Center dataset release](https://www.cc.nih.gov/news/2017/octnov2017/story-octnov-05-mm) · [Original dataset paper](https://arxiv.org/abs/1705.02315)
