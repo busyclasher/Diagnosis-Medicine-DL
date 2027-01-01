@@ -185,6 +185,8 @@ def bootstrap(test, threshold, replicates, seed):
                 for metric in (RANK_METRICS if group == "ranking" else RATE_METRICS):
                     if metrics[metric] is not None:
                         observed[group, metric].append(metrics[metric])
+            for metric in ("flags", "misses"):
+                observed["paired", metric].append(add["selected"][metric] - add["baseline"][metric])
     return observed
 
 

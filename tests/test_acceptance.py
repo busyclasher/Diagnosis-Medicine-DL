@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from acceptance import (
-    BASELINE, NO_FLAGS, export_predictions, load_export, ranking_metrics,
+    BASELINE, NO_FLAGS, bootstrap, export_predictions, load_export, ranking_metrics,
     render_report, select_threshold, threshold_metrics,
 )
 
@@ -79,6 +79,42 @@ class AcceptanceTests(unittest.TestCase):
         self.assertIsNone(threshold_metrics([(0.1, 1)], BASELINE)["specificity"])
         self.assertEqual(ranking_metrics([(0.1, 0)]), {"auroc": None, "ap": None})
         self.assertEqual(ranking_metrics([(0.5, 1), (0.5, 0)]), {"auroc": .5, "ap": .5})
+
+    def test_paired_bootstrap_reuses_each_draw_and_counts_all_images(self):
+        rows = [
+            {"patient_id": "a", "score": 0.5, "reference_label": 1},
+            {"patient_id": "a", "score": 0.8, "reference_label": 0},
+            {"patient_id": "b", "score": 0.7, "reference_label": 0},
+        ]
+        points = [(row["score"], row["reference_label"]) for row in rows]
+        baseline = threshold_metrics(points, BASELINE)
+        selected = threshold_metrics(points, 0.75)
+        self.assertEqual((baseline["tp"], baseline["fp"], baseline["fn"]), (1, 2, 0))
+        self.assertEqual((selected["tp"], selected["fp"], selected["fn"]), (0, 1, 1))
+
+        # With seed 42 the draws include both patients, only A, only B, then both again.
+        observed = bootstrap(rows, 0.75, 4, 42)
+        expected_flags = (-2000 / 3, -500, -1000, -2000 / 3)
+        expected_misses = (1000 / 3, 500, 0, 1000 / 3)
+        for metric, expected in (("flags", expected_flags), ("misses", expected_misses)):
+            for actual, value in zip(observed["paired", metric], expected, strict=True):
+                self.assertAlmostEqual(actual, value)
+
+    def test_chestmnist_aggregate_changes_reconcile_with_confusion_counts(self):
+        report = json.loads((ROOT / "reports" / "chestmnist.json").read_text())
+        run, = report["runs"]
+        cohort = next(split for split in run["cohort"] if split["split"] == "Held-out test")
+        baseline, selected = (threshold["counts"] for threshold in run["thresholds"])
+        for counts in (baseline, selected):
+            self.assertEqual(sum(counts.values()), cohort["images"])
+            self.assertEqual(counts["tp"] + counts["fn"], cohort["positives"])
+
+        flag_change = selected["tp"] + selected["fp"] - baseline["tp"] - baseline["fp"]
+        miss_change = selected["fn"] - baseline["fn"]
+        for metric, count in (("flags", flag_change), ("misses", miss_change)):
+            change = run["pairedChanges"][metric]
+            self.assertEqual(change["count"], count)
+            self.assertAlmostEqual(change["value"], 1000 * count / cohort["images"])
 
     def test_documented_evaluation_requires_textual_independence_evidence(self):
         lock = select_threshold(self.rows, 250)

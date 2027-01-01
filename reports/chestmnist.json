@@ -1,0 +1,264 @@
+{
+  "runs": [
+    {
+      "model": "ChestMNIST CNN",
+      "dataset": "ChestMNIST 28 \u00d7 28",
+      "task": "Pneumothorax classification",
+      "source": "https://doi.org/10.5281/zenodo.10519652",
+      "epochs": 8,
+      "selectedEpoch": 7,
+      "runDate": "2027-01-01",
+      "cohort": [
+        {
+          "split": "Training",
+          "images": 78459,
+          "positives": 3705,
+          "patients": 21526
+        },
+        {
+          "split": "Validation",
+          "images": 11216,
+          "positives": 504,
+          "patients": 3091
+        },
+        {
+          "split": "Held-out test",
+          "images": 22433,
+          "positives": 1089,
+          "patients": 6188
+        }
+      ],
+      "metrics": [
+        {
+          "name": "AUROC",
+          "split": "Held-out test",
+          "value": 0.7267045067342361,
+          "unit": "",
+          "interval": [
+            0.7005250887202085,
+            0.7517847154511142
+          ]
+        },
+        {
+          "name": "Average precision",
+          "split": "Held-out test",
+          "value": 0.13624510555164748,
+          "unit": "",
+          "interval": [
+            0.10403390142362133,
+            0.17687377677266122
+          ]
+        },
+        {
+          "name": "Weighted BCE loss",
+          "split": "Held-out test",
+          "value": 1.2193138717845138,
+          "unit": ""
+        }
+      ],
+      "history": [
+        {
+          "epoch": 1,
+          "trainingLoss": 1.2451551329492603,
+          "validationLoss": 1.171889059383757,
+          "validationAP": 0.10907772315809211
+        },
+        {
+          "epoch": 2,
+          "trainingLoss": 1.1788041892755659,
+          "validationLoss": 1.1761076997928375,
+          "validationAP": 0.12028791729155988
+        },
+        {
+          "epoch": 3,
+          "trainingLoss": 1.1407563726307839,
+          "validationLoss": 1.1610776515898114,
+          "validationAP": 0.13110103841170706
+        },
+        {
+          "epoch": 4,
+          "trainingLoss": 1.1021596827397806,
+          "validationLoss": 1.1857211781126287,
+          "validationAP": 0.12178251174174355
+        },
+        {
+          "epoch": 5,
+          "trainingLoss": 1.062974859746251,
+          "validationLoss": 1.177849957674274,
+          "validationAP": 0.13288429436926205
+        },
+        {
+          "epoch": 6,
+          "trainingLoss": 1.0214258181067124,
+          "validationLoss": 1.1919090695115877,
+          "validationAP": 0.12818102669779513
+        },
+        {
+          "epoch": 7,
+          "trainingLoss": 0.9774068848901002,
+          "validationLoss": 1.1823491225399065,
+          "validationAP": 0.13987975955206322
+        },
+        {
+          "epoch": 8,
+          "trainingLoss": 0.9345296497538479,
+          "validationLoss": 1.2871691996973014,
+          "validationAP": 0.11514780305892997
+        }
+      ],
+      "thresholds": [
+        {
+          "name": "Baseline",
+          "threshold": 0.5,
+          "counts": {
+            "tp": 765,
+            "fp": 8250,
+            "tn": 13094,
+            "fn": 324
+          },
+          "metrics": [
+            {
+              "name": "Sensitivity",
+              "split": "Held-out test",
+              "value": 70.24793388429752,
+              "unit": "%",
+              "interval": [
+                65.85233055697405,
+                74.3382814370763
+              ]
+            },
+            {
+              "name": "Specificity",
+              "split": "Held-out test",
+              "value": 61.34745127436282,
+              "unit": "%",
+              "interval": [
+                59.9058850261899,
+                62.7265345655841
+              ]
+            },
+            {
+              "name": "Positive predictive value",
+              "split": "Held-out test",
+              "value": 8.48585690515807,
+              "unit": "%",
+              "interval": [
+                6.990096368798242,
+                10.231838101994985
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Validation-selected",
+          "threshold": 0.6291331648826599,
+          "counts": {
+            "tp": 605,
+            "fp": 5368,
+            "tn": 15976,
+            "fn": 484
+          },
+          "metrics": [
+            {
+              "name": "Sensitivity",
+              "split": "Held-out test",
+              "value": 55.55555555555556,
+              "unit": "%",
+              "interval": [
+                50.343147019764075,
+                60.90915569103489
+              ]
+            },
+            {
+              "name": "Specificity",
+              "split": "Held-out test",
+              "value": 74.85007496251875,
+              "unit": "%",
+              "interval": [
+                73.58441461783649,
+                76.02812832956144
+              ]
+            },
+            {
+              "name": "Positive predictive value",
+              "split": "Held-out test",
+              "value": 10.128913443830571,
+              "unit": "%",
+              "interval": [
+                8.299815541472476,
+                12.149025999791565
+              ]
+            }
+          ]
+        }
+      ],
+      "bootstrapDraws": 500,
+      "budgetPer1000": 250,
+      "validationImagesFlagged": 2804,
+      "excludedImages": {
+        "train": 9,
+        "val": 3,
+        "test": 0
+      },
+      "provenance": {
+        "datasetSha256": "12c11b8956805ea3151f0ce7b4e64e634d4f5fce87fe72b7e084ebe5a48d33df",
+        "publisherIndex": "https://drive.google.com/file/d/1eY4En_i6XYWzwzXxI2JKDsFspW-ho__I/view",
+        "publisherIndexSha256": "3cfe66207037f1f99b1bf457f1f009b0cfc2346ea7a710505a23e02c8ff492e9",
+        "checkpointSelection": "Highest validation average precision, earliest epoch on ties",
+        "splitPolicy": "Preserve the publisher's test set, then validation, then training. Drop earlier-stage rows for patients appearing in a later stage.",
+        "referenceLabels": "Text-mined NIH ChestXray14 labels",
+        "inputScaling": "Divide grayscale pixels by 255",
+        "optimizer": "AdamW",
+        "learningRate": 0.001,
+        "positiveWeight": 20.17651821862348,
+        "batchSize": 256,
+        "seed": 42,
+        "device": "mps",
+        "torchVersion": "2.7.1",
+        "pythonVersion": "3.12.6",
+        "checkpointSha256": "c46f5b123b411e4ed66362cfed11e5a4c99178aab77c3ed8bd06085ed5c78d7b"
+      },
+      "pairedChanges": {
+        "flags": {
+          "count": -3042,
+          "name": "Change in images flagged",
+          "split": "Held-out test",
+          "value": -135.60379797619578,
+          "unit": "per 1,000 images",
+          "interval": [
+            -141.31603179264084,
+            -130.35755313804745
+          ]
+        },
+        "misses": {
+          "count": 160,
+          "name": "Change in reference-positive images missed",
+          "split": "Held-out test",
+          "value": 7.13234966344225,
+          "unit": "per 1,000 images",
+          "interval": [
+            5.437399789983463,
+            8.943852283261746
+          ]
+        }
+      },
+      "thresholdLock": {
+        "finding": "Pneumothorax",
+        "baseline_threshold": 0.5,
+        "budget_per_1000": 250,
+        "threshold": 0.6291331648826599,
+        "development_flags": 2804,
+        "development_images": 11216,
+        "development_sha256": "a0bca4b175480a56460fc5e61fc4ca55ba125bfa333a9d073bf67a34c1cb7dd5",
+        "rule": "Maximize development flags within budget; keep tied scores together; score >= threshold."
+      },
+      "replayRuntime": {
+        "device": "mps",
+        "torchVersion": "2.7.1",
+        "pythonVersion": "3.12.6",
+        "threads": 4,
+        "platform": "macOS-15.4-arm64-arm-64bit"
+      }
+    }
+  ]
+}

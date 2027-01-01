@@ -1,4 +1,4 @@
-"""Train a small pneumothorax CNN and export aggregate ChestMNIST results."""
+"""Train or replay a small pneumothorax CNN and export aggregate ChestMNIST results."""
 
 import argparse
 from copy import deepcopy
@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from hashlib import file_digest
 import json
 from pathlib import Path
+import platform
 import re
 import sys
 
@@ -23,6 +24,7 @@ DATASET_MD5 = {28: "02c8a6516a18b556561a56cbdd36c4a8", 64: "9de6cd0b934ebb5b7426
 PATIENT_IMAGE = re.compile(r"([0-9]{8})_[0-9]{3}(?:[.]png)?")
 EXPECTED_SPLITS = {"train": 78468, "val": 11219, "test": 22433}
 PNEUMOTHORAX = 7
+CHECKPOINT_SELECTION = "Highest validation average precision, earliest epoch on ties"
 
 
 def verified_splits(index_path):
@@ -124,23 +126,106 @@ def measured(name, value, observed=(), unit="", scale=1, *, max_draws=500):
     return metric
 
 
-def run(args):
-    with args.dataset.open("rb") as file:
-        if file_digest(file, "md5").hexdigest() != DATASET_MD5[args.size]:
-            raise ValueError(f"Dataset bytes do not match the publisher's ChestMNIST {args.size} checksum")
-    with args.dataset.open("rb") as file:
-        dataset_hash = file_digest(file, "sha256").hexdigest()
-    with args.index.open("rb") as file:
-        index_hash = file_digest(file, "sha256").hexdigest()
+def held_out_report(test, scores, loss, lock, draws, seed):
+    rows = scored_rows(test, scores, "test")
+    points = list(zip(scores, test[1].tolist(), strict=True))
+    ranked = ranking_metrics(points)
+    print(f"Held-out AUROC {ranked['auroc']:.4f} | average precision {ranked['ap']:.4f}. Bootstrapping by patient.", flush=True)
+    observed = bootstrap(rows, lock["threshold"], draws, seed)
+    metrics = [
+        measured("AUROC", ranked["auroc"], observed["ranking", "auroc"], max_draws=draws),
+        measured("Average precision", ranked["ap"], observed["ranking", "ap"], max_draws=draws),
+        measured("Weighted BCE loss", loss),
+    ]
 
+    thresholds = []
+    for key, name, threshold in (("baseline", "Baseline", lock["baseline_threshold"]),
+                                 ("selected", "Validation-selected", lock["threshold"])):
+        values = threshold_metrics(points, threshold)
+        thresholds.append({
+            "name": name,
+            "threshold": threshold,
+            "counts": {count: values[count] for count in ("tp", "fp", "tn", "fn")},
+            "metrics": [
+                measured(label, values[metric], observed[key, metric], "%", 100, max_draws=draws)
+                for metric, label in (("sensitivity", "Sensitivity"), ("specificity", "Specificity"), ("ppv", "Positive predictive value"))
+            ],
+        })
+
+    baseline, selected = (threshold["counts"] for threshold in thresholds)
+    added_tp = selected["tp"] - baseline["tp"]
+    added_fp = selected["fp"] - baseline["fp"]
+    added_fn = selected["fn"] - baseline["fn"]
+    paired_changes = {}
+    for key, label, count in (("flags", "Change in images flagged", added_tp + added_fp),
+                              ("misses", "Change in reference-positive images missed", added_fn)):
+        paired_changes[key] = {
+            "count": count,
+            **measured(label, 1000 * count / len(points), observed["paired", key], "per 1,000 images", max_draws=draws),
+        }
+    return {"metrics": metrics, "thresholds": thresholds, "pairedChanges": paired_changes}
+
+
+def file_hash(path, algorithm="sha256"):
+    with path.open("rb") as file:
+        return file_digest(file, algorithm).hexdigest()
+
+
+def runtime(device):
+    return {
+        "device": str(device), "torchVersion": torch.__version__,
+        "pythonVersion": platform.python_version(), "threads": torch.get_num_threads(),
+        "platform": platform.platform(),
+    }
+
+
+def replay(args, cohorts, device, dataset_hash, index_hash):
+    prior, = json.loads(args.replay_summary.read_text(encoding="utf-8"))["runs"]
+    provenance = prior["provenance"]
+    if (prior["dataset"] != f"ChestMNIST {args.size} × {args.size}"
+            or provenance["datasetSha256"] != dataset_hash or provenance["publisherIndexSha256"] != index_hash):
+        raise ValueError("Dataset or publisher index differs from the reference summary")
+    checkpoint_hash = file_hash(args.checkpoint)
+    if provenance.get("checkpointSha256", checkpoint_hash) != checkpoint_hash:
+        raise ValueError("Checkpoint differs from the reference summary")
+    best = max(prior["history"], key=lambda epoch: (epoch["validationAP"], -epoch["epoch"]))
+    if best["epoch"] != prior["selectedEpoch"] or provenance["checkpointSelection"] != CHECKPOINT_SELECTION:
+        raise ValueError("Reference summary does not match the checkpoint selection rule")
+
+    model = network().to(device)
+    model.load_state_dict(torch.load(args.checkpoint, map_location="cpu", weights_only=True))
+    criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(provenance["positiveWeight"], device=device))
+    batch_size = provenance["batchSize"]
+    with np.load(args.dataset, allow_pickle=False) as archive:
+        validation = load_split(archive, "val", cohorts["val"], args.size)
+        _, validation_scores = score(model, validation, criterion, batch_size, device)
+        validation_ap = float(average_precision_score(validation[1].numpy(), validation_scores))
+        lock = select_threshold(scored_rows(validation, validation_scores, "development"), prior["budgetPer1000"])
+        baseline, selected = prior["thresholds"]
+        if (baseline["threshold"] != BASELINE or selected["threshold"] != lock["threshold"]
+                or lock["development_flags"] != prior["validationImagesFlagged"]
+                or lock != prior.get("thresholdLock", lock) or validation_ap != best["validationAP"]
+                or split_summary("Validation", validation) != prior["cohort"][1]):
+            raise ValueError("Checkpoint did not reproduce the reference validation result and threshold lock")
+        print(f"Verified frozen threshold {lock['threshold']:.6f} before loading test images.", flush=True)
+        test = load_split(archive, "test", cohorts["test"], args.size)
+        loss, scores = score(model, test, criterion, batch_size, device)
+
+    report = held_out_report(test, scores, loss, lock, prior["bootstrapDraws"], provenance["seed"])
+    paired_changes = report["pairedChanges"]
+    if (split_summary("Held-out test", test) != prior["cohort"][2]
+            or report["metrics"] != prior["metrics"] or report["thresholds"] != prior["thresholds"]
+            or paired_changes != prior.get("pairedChanges", paired_changes)):
+        raise ValueError("Checkpoint did not reproduce the reference held-out results")
+    return {
+        **prior, **report, "thresholdLock": lock, "replayRuntime": runtime(device),
+        "provenance": {**provenance, "checkpointSha256": checkpoint_hash},
+    }
+
+
+def train(args, cohorts, device, dataset_hash, index_hash):
     torch.manual_seed(args.seed)
-    torch.set_num_threads(args.threads)
-    device = torch.device(args.device)
-    if device.type == "cpu":
-        torch.use_deterministic_algorithms(True)
     generator = torch.Generator().manual_seed(args.seed)
-    cohorts = verified_splits(args.index)
-    print("Images by split:", {key: len(rows) for key, rows in cohorts.items()}, flush=True)
 
     with np.load(args.dataset, allow_pickle=False) as archive:
         training = load_split(archive, "train", cohorts["train"], args.size)
@@ -179,30 +264,7 @@ def run(args):
         test = load_split(archive, "test", cohorts["test"], args.size)
         test_loss, test_scores = score(model, test, criterion, args.batch_size, device)
 
-    test_rows = scored_rows(test, test_scores, "test")
-    points = list(zip(test_scores, test[1].tolist(), strict=True))
-    ranked = ranking_metrics(points)
-    print(f"Held-out AUROC {ranked['auroc']:.4f} | average precision {ranked['ap']:.4f}. Bootstrapping by patient.", flush=True)
-    boot = bootstrap(test_rows, selected, args.bootstrap, args.seed)
-    metrics = [
-        measured("AUROC", ranked["auroc"], boot["ranking", "auroc"], max_draws=args.bootstrap),
-        measured("Average precision", ranked["ap"], boot["ranking", "ap"], max_draws=args.bootstrap),
-        measured("Weighted BCE loss", test_loss),
-    ]
-
-    thresholds = []
-    for key, name, threshold in (("baseline", "Baseline", BASELINE), ("selected", "Validation-selected", selected)):
-        values = threshold_metrics(points, threshold)
-        thresholds.append({
-            "name": name,
-            "threshold": threshold,
-            "counts": {count: values[count] for count in ("tp", "fp", "tn", "fn")},
-            "metrics": [
-                measured(label, values[metric], boot[key, metric], "%", 100, max_draws=args.bootstrap)
-                for metric, label in (("sensitivity", "Sensitivity"), ("specificity", "Specificity"), ("ppv", "Positive predictive value"))
-            ],
-        })
-
+    report = held_out_report(test, test_scores, test_loss, lock, args.bootstrap, args.seed)
     result = {
         "model": "ChestMNIST CNN",
         "dataset": f"ChestMNIST {args.size} × {args.size}",
@@ -215,9 +277,9 @@ def run(args):
             split_summary("Training", training), split_summary("Validation", validation),
             split_summary("Held-out test", test),
         ],
-        "metrics": metrics,
+        **report,
         "history": history,
-        "thresholds": thresholds,
+        "thresholdLock": lock,
         "bootstrapDraws": args.bootstrap,
         "budgetPer1000": args.budget,
         "validationImagesFlagged": lock["development_flags"],
@@ -226,7 +288,7 @@ def run(args):
             "datasetSha256": dataset_hash,
             "publisherIndex": INDEX_SOURCE,
             "publisherIndexSha256": index_hash,
-            "checkpointSelection": "Highest validation average precision, earliest epoch on ties",
+            "checkpointSelection": CHECKPOINT_SELECTION,
             "splitPolicy": "Preserve the publisher's test set, then validation, then training. Drop earlier-stage rows for patients appearing in a later stage.",
             "referenceLabels": "Text-mined NIH ChestXray14 labels",
             "inputScaling": "Divide grayscale pixels by 255",
@@ -235,16 +297,31 @@ def run(args):
             "positiveWeight": weight,
             "batchSize": args.batch_size,
             "seed": args.seed,
-            "device": str(device),
-            "torchVersion": torch.__version__,
-            "pythonVersion": sys.version.split()[0],
+            **runtime(device),
         },
     }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps({"runs": [result]}, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     if args.checkpoint:
         args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
         torch.save({name: weight.cpu() for name, weight in best_state.items()}, args.checkpoint)
+        result["provenance"]["checkpointSha256"] = file_hash(args.checkpoint)
+    return result
+
+
+def run(args):
+    if file_hash(args.dataset, "md5") != DATASET_MD5[args.size]:
+        raise ValueError(f"Dataset bytes do not match the publisher's ChestMNIST {args.size} checksum")
+    dataset_hash = file_hash(args.dataset)
+    index_hash = file_hash(args.index)
+    torch.set_num_threads(args.threads)
+    device = torch.device(args.device)
+    if device.type == "cpu":
+        torch.use_deterministic_algorithms(True)
+    cohorts = verified_splits(args.index)
+    print("Images by split:", {key: len(rows) for key, rows in cohorts.items()}, flush=True)
+    action = replay if args.replay_summary else train
+    result = action(args, cohorts, device, dataset_hash, index_hash)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps({"runs": [result]}, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(f"Aggregate results written to {args.output}", flush=True)
 
 
@@ -253,7 +330,8 @@ def main():
     parser.add_argument("--dataset", required=True, type=Path)
     parser.add_argument("--index", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--checkpoint", type=Path, help="Where to save trained weights, or the weights to load for replay")
+    parser.add_argument("--replay-summary", type=Path, help="Verify this aggregate using the saved checkpoint and frozen thresholds")
     parser.add_argument("--size", type=int, choices=DATASET_MD5, default=28)
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=256)
@@ -265,6 +343,11 @@ def main():
     args = parser.parse_args()
     if min(args.epochs, args.batch_size, args.threads, args.bootstrap) < 1 or not 0 <= args.budget <= 1000:
         parser.error("epochs, batch size, threads and bootstrap draws must be positive and budget must be in [0, 1000]")
+    if args.replay_summary and not args.checkpoint:
+        parser.error("--replay-summary requires --checkpoint")
+    paths = [path.resolve() for path in (args.dataset, args.index, args.output, args.checkpoint, args.replay_summary) if path]
+    if len(paths) != len(set(paths)):
+        parser.error("dataset, index, output, checkpoint and reference summary must use distinct paths")
     run(args)
 
 

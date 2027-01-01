@@ -2,11 +2,13 @@
 
 A radiology informatics reviewer can use this retrospective workflow to compare two operating points for a pneumothorax model before deciding whether it warrants local testing. The report shows how many images each threshold flags and how many reference-positive images it misses. The evaluation unit is **one chest X-ray image**. Multiple images from the same patient travel together in the cohort split and bootstrap. No exam-level aggregation or clinical workflow outcome is measured.
 
-[Read the pneumothorax use-case study](docs/USE_CASE_STUDY.md) for the reviewer’s decision, the worked synthetic example, and the evidence needed for a local evaluation.
+[Read the pneumothorax use-case study](docs/USE_CASE_STUDY.md) for the ChestMNIST benchmark, its uncertainty estimates, and the reviewer’s decision.
 
 ## Results
 
-[Open the synthetic verification report](reports/synthetic.md). It tests the wiring and metric calculations with invented labels and scores. A real-data result is pending the checkpoint, images, and patient manifests.
+On 22,433 held-out ChestMNIST images, the validation-selected threshold produced 3,042 fewer flags and 160 additional missed reference-positive images. The selected threshold produced 266.3 flags per 1,000 test images against a validation budget of 250. [ChestMNIST aggregate results](reports/chestmnist.json)
+
+The synthetic verification report tests the workflow and metric calculations with invented labels and scores. [Synthetic verification report](reports/synthetic.md)
 
 | Synthetic test result | Default threshold 0.50 | Development-selected threshold 0.78 |
 | --- | ---: | ---: |
@@ -33,10 +35,11 @@ curl -fL 'https://drive.usercontent.google.com/download?id=1eY4En_i6XYWzwzXxI2JK
   --dataset artifacts/chestmnist/chestmnist.npz \
   --index artifacts/chestmnist/chestmnist_split_info.csv \
   --output artifacts/chestmnist/medical-training.json \
-  --checkpoint artifacts/chestmnist/chestmnist-cnn.pt
+  --checkpoint artifacts/chestmnist/chestmnist-cnn.pt \
+  --device mps
 ```
 
-Use `--device mps` on a supported Mac to reproduce the device setting used for the website run. Keep the downloaded data and checkpoint in `artifacts/`. The aggregate JSON contains the training configuration and dataset digests and can be copied to `benchmark/data/medical-training.json`.
+The benchmark run used MPS on Apple Silicon. Use `--device cpu` for a fresh CPU run. Training results can vary across devices and runtimes. Keep the downloaded data and checkpoint in `artifacts/`. The aggregate JSON includes the training configuration, input and checkpoint digests, the threshold lock, and paired intervals. The case study also gives the command to verify the published results against the saved weights. [Replay the benchmark](docs/USE_CASE_STUDY.md#reproduce-the-benchmark)
 
 ## Provenance and open inputs
 
