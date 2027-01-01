@@ -2,6 +2,8 @@
 
 A radiology informatics reviewer can use this retrospective workflow to compare two operating points for a pneumothorax model before deciding whether it warrants local testing. The report shows how many images each threshold flags and how many reference-positive images it misses. The evaluation unit is **one chest X-ray image**. Multiple images from the same patient travel together in the cohort split and bootstrap. No exam-level aggregation or clinical workflow outcome is measured.
 
+[Read the pneumothorax use-case study](docs/USE_CASE_STUDY.md) for the reviewer’s decision, the worked synthetic example, and the evidence needed for a local evaluation.
+
 ## Results
 
 [Open the synthetic verification report](reports/synthetic.md). It tests the wiring and metric calculations with invented labels and scores. A real-data result is pending the checkpoint, images, and patient manifests.
